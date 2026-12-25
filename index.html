@@ -277,23 +277,52 @@ async function load(older){
 }
 
 // kecilkan gambar + frame, supaya jimat storan
+function hiasFrame(x, W, H, w, h, pad, foot){
+  const u = w / 100;
+  const bulat = (cx, cy, r, warna) => { x.fillStyle = warna; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI*2); x.fill(); };
+  const bujur = (cx, cy, rx, ry, a, warna) => { x.fillStyle = warna; x.beginPath(); x.ellipse(cx, cy, rx, ry, a, 0, Math.PI*2); x.fill(); };
+  const bunga = (cx, cy, r, warna) => {
+    for(let i=0;i<5;i++){ const a = i*Math.PI*2/5; bujur(cx + Math.sin(a)*r*.6, cy - Math.cos(a)*r*.6, r*.46, r*.62, a, warna); }
+    bulat(cx, cy, r*.3, "#e9e2cf");
+  };
+  // corak titik pada border
+  x.save(); x.beginPath(); x.rect(0,0,W,H); x.rect(pad, pad, w, h); x.clip("evenodd");
+  for(let row=0, y=u*1.4; y<H; row++, y+=u*2.6) for(let px=(row%2)*u*1.3+u*1.4; px<W; px+=u*2.6) bulat(px, y, u*.32, "#c9d6df");
+  x.restore();
+  // garisan dalam dan luar
+  x.strokeStyle = "#7590a5"; x.lineWidth = u*.3; x.strokeRect(pad-u, pad-u, w+u*2, h+u*2);
+  x.strokeStyle = "#a9bccb"; x.lineWidth = u*.5; x.strokeRect(u*.8, u*.8, W-u*1.6, H-u*1.6);
+  // jambangan di penjuru
+  const jambangan = (cx, cy, dx, dy, k) => {
+    x.save(); x.translate(cx, cy); x.scale(dx*u*k, dy*u*k);
+    [[13,2,-.2],[2,13,1.75],[10,9,.8],[18,5,.3],[5,18,1.25]].forEach(([a,b,r],i) => bujur(a, b, 5, 2.2, r, i%2 ? "#b7c6c5" : "#93a7a5"));
+    bunga(4,4,8,"#8aa6bc"); bunga(14,9,4.8,"#c0d2df"); bunga(5,15,4.2,"#c0d2df"); bunga(20,2,2.6,"#8aa6bc");
+    x.restore();
+  };
+  jambangan(0,0,1,1,.8); jambangan(W,0,-1,1,.8); jambangan(0,H,1,-1,1); jambangan(W,H,-1,-1,1);
+  // nama atas kad putih supaya jelas
+  const mid = W/2, top = pad + h;
+  x.fillStyle = "#fbfdfe"; x.beginPath(); x.roundRect ? x.roundRect(mid-w*.33, top+u*2.5, w*.66, foot-u*5, u*4) : x.rect(mid-w*.33, top+u*2.5, w*.66, foot-u*5); x.fill();
+  x.textAlign = "center"; x.fillStyle = "#55748c";
+  x.font = `${Math.round(u*9)}px 'Great Vibes', Georgia, serif`; x.fillText(C.pengantin, mid, top+foot*.46, w*.6);
+  x.strokeStyle = "#a9bccb"; x.lineWidth = u*.25; x.beginPath();
+  x.moveTo(mid-u*16, top+foot*.6); x.lineTo(mid-u*3, top+foot*.6); x.moveTo(mid+u*3, top+foot*.6); x.lineTo(mid+u*16, top+foot*.6); x.stroke();
+  bunga(mid, top+foot*.6, u*1.8, "#8aa6bc");
+  x.fillStyle = "#66788a"; x.font = `${Math.round(u*3.4)}px Georgia, serif`; x.fillText(C.tarikh, mid, top+foot*.79, w*.6);
+}
 async function draw(file, framed){
   const img = new Image(), src = URL.createObjectURL(file);
   img.src = src;
   try { await img.decode(); } catch { URL.revokeObjectURL(src); return null; }
   const s = Math.min(1, 1280 / Math.max(img.width, img.height));
   const w = Math.round(img.width*s), h = Math.round(img.height*s);
-  const pad = framed ? Math.round(w*.04) : 0, foot = framed ? Math.round(w*.18) : 0;
+  const pad = framed ? Math.round(w*.055) : 0, foot = framed ? Math.round(w*.24) : 0;
   const c = document.createElement("canvas"); c.width = w + pad*2; c.height = h + pad + foot;
   const x = c.getContext("2d");
-  x.fillStyle = "#fff"; x.fillRect(0,0,c.width,c.height);
+  x.fillStyle = "#fbfdfe"; x.fillRect(0,0,c.width,c.height);
+  if(framed) await document.fonts.load("40px 'Great Vibes'").catch(() => {});
   x.drawImage(img, pad, pad, w, h);
-  if(framed){
-    x.textAlign = "center"; x.fillStyle = "#55748c";
-    x.font = `italic ${Math.round(w*.07)}px Georgia, serif`; x.fillText(C.pengantin, c.width/2, h+pad+foot*.48, w);
-    x.fillStyle = "#66788a";
-    x.font = `${Math.round(w*.035)}px system-ui, sans-serif`; x.fillText(C.tarikh, c.width/2, h+pad+foot*.8, w);
-  }
+  if(framed) hiasFrame(x, c.width, c.height, w, h, pad, foot);
   URL.revokeObjectURL(src);
   return new Promise(r => c.toBlob(r, "image/jpeg", .8));
 }

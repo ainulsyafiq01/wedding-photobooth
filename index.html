@@ -62,10 +62,16 @@ header #tarikh{font-family:'Cormorant Garamond',Georgia,serif;font-size:19px;let
 .empty{margin:0 12px;border:2px dashed #d9b98c;border-radius:18px;background:#fffdfbaa;font-family:'Cormorant Garamond',Georgia,serif;font-size:20px}
 .fab{background:linear-gradient(135deg,#bd7272,#94494d);padding:15px 28px}
 .hostbar{max-width:480px;margin:0 auto 16px;padding:0 12px;text-align:center;font-size:14px}
-#panel{background:#fffdfb;border:1px solid #d9b98c;border-radius:16px;padding:14px}
-#panel label{justify-content:center;font-weight:600}
-#panel input{width:22px;height:22px}
-#hostbtn{display:block;margin:24px auto 0;background:none;color:var(--soft);font-size:13px;text-decoration:underline}
+.corner{position:fixed;z-index:1;top:calc(10px + env(safe-area-inset-top));right:10px;background:#fffdfbf2;border:1px solid #d9b98c;border-radius:999px;box-shadow:0 4px 14px #0002;font-size:13px}
+#hostbtn{padding:8px 14px;color:var(--ink)}
+#panel{display:flex;align-items:center;gap:10px;padding:5px 5px 5px 14px}
+#panel label{display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer}
+#showall{appearance:none;width:44px;height:26px;margin:0;border-radius:999px;background:#cbbdb3;position:relative;cursor:pointer}
+#showall::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s}
+#showall:checked{background:var(--rose)}
+#showall:checked::after{left:21px}
+#logout{padding:7px 12px}
+#state{margin-bottom:8px}
 input[type=email],input[type=password]{width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:12px;margin:6px 0;background:#fff;color:var(--ink)}
 </style>
 </head>
@@ -85,15 +91,16 @@ input[type=email],input[type=password]{width:100%;font:inherit;font-size:16px;pa
   <div><b>✍️</b>Tulis caption dan ucapan</div>
   <div><b>🎙️</b>Tinggalkan voice note</div>
 </div>
+<button type="button" class="corner alt" id="hostbtn" hidden>🔑 Host</button>
+<div class="corner" id="panel" hidden>
+  <label>Semua boleh tengok <input type="checkbox" id="showall" role="switch"></label>
+  <button type="button" class="alt" id="logout">Keluar</button>
+</div>
 <div class="hostbar">
-  <div id="panel" hidden>
-    <label class="chk"><input type="checkbox" id="showall"> Semua tetamu boleh tengok semua gambar</label>
-    <div id="state"></div>
-    <button type="button" class="alt" id="logout">Log keluar</button>
-  </div>
+  <div id="state" role="status" hidden></div>
   <div id="private" hidden>🔒 Gambar anda hanya boleh dilihat oleh anda dan pengantin.</div>
 </div>
-<main><div id="feed"></div><button id="more" class="alt" hidden>Tengok lagi</button><button type="button" id="hostbtn" hidden>Host</button></main>
+<main><div id="feed"></div><button id="more" class="alt" hidden>Tengok lagi</button></main>
 <form class="sheet" id="login" hidden><div class="sheet-in">
   <h2>Login host</h2>
   <input type="email" id="email" placeholder="Email" autocomplete="username" required>
@@ -181,7 +188,7 @@ async function refresh(force){
     if(h.error || st.error) throw h.error || st.error;
     const changed = isHost !== h.data || showAll !== st.data.show_all;
     isHost = h.data; showAll = st.data.show_all;
-    $("panel").hidden = !isHost; $("hostbtn").hidden = isHost;
+    $("panel").hidden = $("state").hidden = !isHost; $("hostbtn").hidden = isHost;
     $("private").hidden = isHost || showAll;
     $("showall").checked = showAll;
     $("state").textContent = showAll ? "ON: semua orang nampak semua gambar." : "OFF: tetamu nampak post sendiri sahaja.";

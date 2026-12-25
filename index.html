@@ -61,6 +61,12 @@ header #tarikh{font-family:'Cormorant Garamond',Georgia,serif;font-size:19px;let
 .post{margin:0 12px 18px;border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 6px 18px #3b2f2a12}
 .empty{margin:0 12px;border:2px dashed #d9b98c;border-radius:18px;background:#fffdfbaa;font-family:'Cormorant Garamond',Georgia,serif;font-size:20px}
 .fab{background:linear-gradient(135deg,#bd7272,#94494d);padding:15px 28px}
+.hostbar{max-width:480px;margin:0 auto 16px;padding:0 12px;text-align:center;font-size:14px}
+#panel{background:#fffdfb;border:1px solid #d9b98c;border-radius:16px;padding:14px}
+#panel label{justify-content:center;font-weight:600}
+#panel input{width:22px;height:22px}
+#hostbtn{display:block;margin:24px auto 0;background:none;color:var(--soft);font-size:13px;text-decoration:underline}
+input[type=email],input[type=password]{width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:12px;margin:6px 0;background:#fff;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -79,7 +85,22 @@ header #tarikh{font-family:'Cormorant Garamond',Georgia,serif;font-size:19px;let
   <div><b>✍️</b>Tulis caption dan ucapan</div>
   <div><b>🎙️</b>Tinggalkan voice note</div>
 </div>
-<main><div id="feed"></div><button id="more" class="alt" hidden>Tengok lagi</button></main>
+<div class="hostbar">
+  <div id="panel" hidden>
+    <label class="chk"><input type="checkbox" id="showall"> Semua tetamu boleh tengok semua gambar</label>
+    <div id="state"></div>
+    <button type="button" class="alt" id="logout">Log keluar</button>
+  </div>
+  <div id="private" hidden>🔒 Gambar anda hanya boleh dilihat oleh anda dan pengantin.</div>
+</div>
+<main><div id="feed"></div><button id="more" class="alt" hidden>Tengok lagi</button><button type="button" id="hostbtn" hidden>Host</button></main>
+<form class="sheet" id="login" hidden><div class="sheet-in">
+  <h2>Login host</h2>
+  <input type="email" id="email" placeholder="Email" autocomplete="username" required>
+  <input type="password" id="pass" placeholder="Password" autocomplete="current-password" required>
+  <div id="loginmsg" role="status"></div>
+  <div class="row"><button type="button" class="alt" id="cancel">Batal</button><button>Masuk</button></div>
+</div></form>
 <button class="fab" id="open">📸 Kongsi gambar</button>
 
 <div class="sheet" id="sheet" hidden><div class="sheet-in">
@@ -107,7 +128,7 @@ const PAGE = 10, BUCKET = "wedding";
 const live = C.supabaseUrl && C.supabaseKey;
 const db = live ? supabase.createClient(C.supabaseUrl, C.supabaseKey) : null;
 const MAX = 10;
-let items = [], job = Promise.resolve(), busy = 0, sending = false, voice = null, recorder = null, timer = null, seen = new Set(), oldest = null, demoPosts = [];
+let items = [], job = Promise.resolve(), busy = 0, sending = false, voice = null, recorder = null, timer = null, seen = new Set(), oldest = null, demoPosts = [], isHost = false, showAll = false, gen = 0;
 
 $("nama").textContent = C.pengantin; $("tarikh").textContent = C.tarikh;
 document.title = C.pengantin + " · Photobooth";
@@ -141,8 +162,37 @@ function card(p){
   return el;
 }
 
+function clearFeed(){ gen++; seen.clear(); oldest = null; $("feed").innerHTML = ""; $("more").hidden = true; }
+// setiap phone dapat ID sendiri (anonymous), host guna email
+let starting = null;
+function session(){
+  return starting ||= (async () => {
+    const {data} = await db.auth.getSession();
+    if(data.session) return;
+    const {error} = await db.auth.signInAnonymously();
+    if(error) throw error;
+  })().finally(() => starting = null);
+}
+async function refresh(force){
+  if(!live) return load();
+  try {
+    await session();
+    const [h, st] = await Promise.all([db.rpc("is_host"), db.from("settings").select("show_all").single()]);
+    if(h.error || st.error) throw h.error || st.error;
+    const changed = isHost !== h.data || showAll !== st.data.show_all;
+    isHost = h.data; showAll = st.data.show_all;
+    $("panel").hidden = !isHost; $("hostbtn").hidden = isHost;
+    $("private").hidden = isHost || showAll;
+    $("showall").checked = showAll;
+    $("state").textContent = showAll ? "ON: semua orang nampak semua gambar." : "OFF: tetamu nampak post sendiri sahaja.";
+    if(changed || force) clearFeed();
+    await load();
+  } catch {
+    if(!seen.size) $("feed").innerHTML = '<div class="empty">Tak dapat sambung. Cuba refresh sekejap lagi.</div>';
+  }
+}
 function empty(){
-  if(!seen.size) $("feed").innerHTML = '<div class="empty">Belum ada gambar. Jadilah yang pertama!</div>';
+  if(!seen.size) $("feed").innerHTML = `<div class="empty">${live && !isHost && !showAll ? "Anda belum kongsi gambar. Jom mula!" : "Belum ada gambar. Jadilah yang pertama!"}</div>`;
 }
 function show(rows, top){
   const fresh = rows.filter(p => !seen.has(p.id));
@@ -157,7 +207,8 @@ async function load(older){
   if(!live){ show(demoPosts, true); return empty(); }
   let q = db.from("posts").select("*").order("created_at",{ascending:false}).limit(PAGE);
   if(older && oldest) q = q.lt("created_at", oldest);
-  const {data, error} = await q;
+  const at = gen, {data, error} = await q;
+  if(at !== gen) return;
   if(error){ if(!seen.size) $("feed").innerHTML = '<div class="empty">Tak dapat muat gambar. Cuba refresh.</div>'; return; }
   if(older || !oldest){
     if(data.length) oldest = data[data.length-1].created_at;
@@ -270,6 +321,7 @@ $("send").onclick = async () => {
   sending = true; sync();
   try {
     if(live){
+      await session();
       const paths = [];
       for(const [i, it] of items.entries()){
         $("msg").textContent = `Tengah upload gambar ${i+1} / ${items.length}...`;
@@ -285,7 +337,7 @@ $("send").onclick = async () => {
       const paths = items.map(it => it.preview);
       demoPosts.unshift({id:crypto.randomUUID(), name, caption, photo_path:paths[0], extra_paths:paths.slice(1), voice_path: voice && URL.createObjectURL(voice), created_at:new Date().toISOString()});
     }
-    sending = false; reset(); $("sheet").hidden = true; await load(); scrollTo(0,0);
+    sending = false; reset(); $("sheet").hidden = true; await refresh(); scrollTo(0,0);
   } catch {
     sending = false; sync();
     $("msg").textContent = "Upload gagal. Check internet dan tekan Post sekali lagi.";
@@ -294,8 +346,24 @@ $("send").onclick = async () => {
 $("open").onclick = () => $("sheet").hidden = false;
 $("close").onclick = () => { if(recorder) recorder.stop(); $("sheet").hidden = true; };
 $("more").onclick = () => load(true);
-load();
-if(live) setInterval(() => { if(!document.hidden) load(); }, 30000);
+$("hostbtn").onclick = () => { $("loginmsg").textContent = ""; $("login").hidden = false; };
+$("cancel").onclick = () => $("login").hidden = true;
+$("login").onsubmit = async e => {
+  e.preventDefault(); $("loginmsg").textContent = "Sekejap...";
+  const {error} = await db.auth.signInWithPassword({email:$("email").value.trim(), password:$("pass").value});
+  if(error){ $("loginmsg").textContent = "Email atau password salah."; return; }
+  const h = await db.rpc("is_host");
+  if(!h.data){ await db.auth.signOut(); await refresh(true); $("loginmsg").textContent = "Akaun ni bukan host."; return; }
+  $("pass").value = ""; $("login").hidden = true; await refresh(true);
+};
+$("logout").onclick = async () => { await db.auth.signOut(); await refresh(true); };
+$("showall").onchange = async () => {
+  const {data, error} = await db.from("settings").update({show_all:$("showall").checked}).eq("id",1).select();
+  await refresh();
+  if(error || !data.length) $("state").textContent = "Tak berjaya tukar. Cuba lagi.";
+};
+refresh();
+if(live) setInterval(() => { if(!document.hidden) refresh(); }, 30000);
 </script>
 </body>
 </html>

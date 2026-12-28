@@ -172,6 +172,12 @@ select.pilih{width:100%;font:inherit;font-size:16px;padding:11px;border:1px soli
   </div>
   <div id="thumbs"></div>
   <div class="count" id="total">Boleh pilih sampai 10 gambar</div>
+  <select class="pilih" id="kesan" aria-label="Pilih filter gambar">
+    <option value="asli">🎨 Warna asal</option>
+    <option value="vintage">🎞️ Filem vintage</option>
+    <option value="disposable">📸 Kamera disposable (cap tarikh)</option>
+    <option value="hitamputih">🖤 Hitam putih</option>
+  </select>
   <select class="pilih" id="frame" aria-label="Pilih frame">
     <option value="bunga">🌸 Frame bunga</option>
     <option value="polaroid">📷 Frame polaroid</option>
@@ -468,6 +474,37 @@ function hiasFrame(x, W, H, w, h, pad, foot){
   bunga(mid, top+foot*.6, u*1.8, "#8aa6bc");
   x.fillStyle = "#66788a"; x.font = `${Math.round(u*3.4)}px Georgia, serif`; x.fillText(C.tarikh, mid, top+foot*.79, w*.6);
 }
+const gaya = () => $("frame").value + "|" + $("kesan").value;
+// ubah piksel terus sebab ctx.filter tak jalan kat semua iPhone
+function kesan(x, jenis, X, Y, w, h){
+  if(jenis === "asli") return;
+  const data = x.getImageData(X, Y, w, h), d = data.data;
+  for(let i=0;i<d.length;i+=4){
+    let r = d[i], g = d[i+1], b = d[i+2];
+    if(jenis === "hitamputih"){
+      r = g = b = (r*.299 + g*.587 + b*.114 - 128)*1.15 + 128;
+    } else {
+      const grey = r*.299 + g*.587 + b*.114, sat = .75;
+      r = (grey + (r-grey)*sat)*.9 + 30;
+      g = (grey + (g-grey)*sat)*.88 + 22;
+      b = (grey + (b-grey)*sat)*.78 + 26;
+    }
+    const grain = (Math.random() - .5) * (jenis === "disposable" ? 26 : 14);
+    d[i] = r + grain; d[i+1] = g + grain; d[i+2] = b + grain;
+  }
+  x.putImageData(data, X, Y);
+  // gelap sikit kat tepi
+  const v = x.createRadialGradient(X+w/2, Y+h/2, Math.min(w,h)*.35, X+w/2, Y+h/2, Math.hypot(w,h)/2);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, `rgba(20,10,0,${jenis === "disposable" ? .55 : .3})`);
+  x.fillStyle = v; x.fillRect(X, Y, w, h);
+  if(jenis === "disposable"){
+    const t = new Date(), dua = n => String(n).padStart(2,"0");
+    x.save(); x.textAlign = "right"; x.fillStyle = "#ff9a2e"; x.shadowColor = "#d9480f"; x.shadowBlur = w*.008;
+    x.font = `bold ${Math.round(w*.045)}px 'Courier New', monospace`;
+    x.fillText(`${dua(t.getDate())} ${dua(t.getMonth()+1)} '${dua(t.getFullYear()%100)}`, X+w-w*.1, Y+h-w*.06);
+    x.restore();
+  }
+}
 async function muat(file){
   const img = new Image(), src = URL.createObjectURL(file);
   img.src = src;
@@ -497,18 +534,19 @@ async function kanvas(W, H, style){
   return [c, x];
 }
 const keBlob = c => new Promise(r => c.toBlob(r, "image/jpeg", .8));
-async function draw(file, style){
+async function draw(file, style, jenis){
   const img = await muat(file);
   if(!img) return null;
   const s = Math.min(1, 1280 / Math.max(img.width, img.height));
   const w = Math.round(img.width*s), h = Math.round(img.height*s), {pad, foot} = margin(style, w);
   const [c, x] = await kanvas(w + pad*2, h + pad + (foot || pad), style);
   x.drawImage(img, pad, pad, w, h);
+  kesan(x, jenis, pad, pad, w, h);
   hias(x, style, c.width, c.height, w, h, pad, foot);
   return keBlob(c);
 }
 // semua gambar disusun menegak, dipotong 4:3 supaya sama saiz
-async function drawStrip(files, style){
+async function drawStrip(files, style, jenis){
   const w = 720, ch = 540, gap = 20, {pad, foot} = margin(style, w);
   const h = files.length*ch + (files.length-1)*gap;
   const [c, x] = await kanvas(w + pad*2, h + pad + (foot || pad), style);
@@ -519,6 +557,7 @@ async function drawStrip(files, style){
   imgs.forEach((img, i) => {
     const s = Math.max(w/img.width, ch/img.height), sw = w/s, sh = ch/s;
     x.drawImage(img, (img.width-sw)/2, (img.height-sh)/2, sw, sh, pad, pad + i*(ch+gap), w, ch);
+    kesan(x, jenis, pad, pad + i*(ch+gap), w, ch);
   });
   return keBlob(c);
 }
@@ -527,7 +566,7 @@ const stripSedia = () => !$("strip").checked || !items.length || (items.length >
 function sync(){
   const ada = items.length || voice || $("cap").value.trim();
   $("send").disabled = sending || busy > 0 || !!recorder || !ada || !stripSedia();
-  $("cam").disabled = $("gal").disabled = $("frame").disabled = $("strip").disabled = $("close").disabled = sending;
+  $("cam").disabled = $("gal").disabled = $("frame").disabled = $("kesan").disabled = $("strip").disabled = $("close").disabled = sending;
 }
 function thumbs(){
   $("thumbs").replaceChildren(...items.filter(it => it.blob).map(it => {
@@ -547,19 +586,19 @@ function prepare(note){
   busy++; sync(); $("msg").textContent = "Tengah proses gambar...";
   job = job.then(async () => {
     for(const it of [...items]){
-      const style = $("frame").value;
-      if(it.framed === style) continue;
-      const blob = await draw(it.file, style).catch(() => null);
+      const style = $("frame").value, jenis = $("kesan").value, key = gaya();
+      if(it.framed === key) continue;
+      const blob = await draw(it.file, style, jenis).catch(() => null);
       if(!blob){ items = items.filter(o => o !== it); note = "Format gambar tak disokong. Cuba gambar lain."; continue; }
-      Object.assign(it, {blob, framed:style, path:null, preview:URL.createObjectURL(blob)});
+      Object.assign(it, {blob, framed:key, path:null, preview:URL.createObjectURL(blob)});
       thumbs();
     }
-    const list = [...items], style = $("frame").value;
+    const list = [...items], style = $("frame").value, jenis = $("kesan").value, key = gaya();
     if($("strip").checked && list.length >= 3 && list.length <= 4){
-      const same = strip && strip.style === style && strip.list.length === list.length && strip.list.every((o, i) => o === list[i]);
+      const same = strip && strip.style === key && strip.list.length === list.length && strip.list.every((o, i) => o === list[i]);
       if(!same){
-        const blob = await drawStrip(list.map(o => o.file), style).catch(() => null);
-        strip = blob && {blob, style, list, path:null, preview:URL.createObjectURL(blob)};
+        const blob = await drawStrip(list.map(o => o.file), style, jenis).catch(() => null);
+        strip = blob && {blob, style:key, list, path:null, preview:URL.createObjectURL(blob)};
         if(!blob) note = "Photo strip tak berjaya. Cuba gambar lain.";
       }
     } else strip = null;
@@ -571,7 +610,7 @@ for(const id of ["cam","gal"]) $(id).onchange = e => {
   e.target.value = "";
   if(files.length) prepare(files.length > room ? `Maksimum ${MAX} gambar satu post.` : "");
 };
-$("frame").onchange = $("strip").onchange = () => prepare();
+$("kesan").onchange = $("frame").onchange = $("strip").onchange = () => prepare();
 $("cap").oninput = sync;
 
 function clearVoice(){ voice = null; $("play").hidden = $("delrec").hidden = true; $("play").removeAttribute("src"); $("rec").textContent = "🎙️ Rakam voice note"; }

@@ -87,6 +87,15 @@ header{margin-left:auto;margin-right:auto}
 #view .post{margin:0 0 12px}
 #closeview{display:block;margin:0 0 10px auto}
 #filter{left:10px;right:auto;width:108px;padding:8px 6px 8px 10px;font-family:inherit;color:var(--ink)}
+#menu{padding:7px 12px}
+#tools{left:auto;top:calc(56px + env(safe-area-inset-top));border-radius:18px;padding:10px;display:flex;flex-direction:column;gap:8px;width:210px}
+.padam{display:block;width:100%;background:#a4453f}
+#show{position:fixed;inset:0;z-index:5;background:#141b22;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
+#slide{max-width:100%;max-height:78vh;min-height:0;object-fit:contain}
+#words{text-align:center;font-size:clamp(16px,2.4vw,30px);max-width:900px;overflow-wrap:anywhere}
+#stopshow{position:absolute;top:12px;right:12px;background:#fff3}
+#dlmsg{font-size:15px;margin:12px 0;white-space:pre-line}
+#dllink{display:block;margin:10px 0;text-decoration:none}
 </style>
 </head>
 <body>
@@ -115,8 +124,25 @@ header{margin-left:auto;margin-right:auto}
 <button type="button" class="corner alt" id="hostbtn" hidden>🔑 Host</button>
 <div class="corner" id="panel" hidden>
   <label>Buka semua <input type="checkbox" id="showall" role="switch"></label>
+  <button type="button" class="alt" id="menu" aria-label="Menu host">⚙️</button>
+</div>
+<div class="corner" id="tools" hidden>
+  <button type="button" id="startshow">▶️ Slideshow</button>
+  <button type="button" id="dlall">⬇️ Download semua</button>
   <button type="button" class="alt" id="logout">Keluar</button>
 </div>
+<div id="show" hidden>
+  <button type="button" id="stopshow">✕ Tutup</button>
+  <img id="slide" alt="">
+  <div id="words"></div>
+</div>
+<div class="sheet" id="dl" hidden><div class="sheet-in">
+  <h2>Download semua</h2>
+  <div id="dlmsg" role="status"></div>
+  <a id="dllink" class="btn" hidden></a>
+  <button type="button" class="alt" id="dlnext" hidden>Sediakan bahagian seterusnya</button>
+  <button type="button" class="alt" id="dlclose">Tutup</button>
+</div></div>
 <div class="hostbar">
   <div id="state" role="status" hidden></div>
   <div id="private" hidden>🔒 Gambar anda hanya boleh dilihat oleh anda dan pengantin.</div>
@@ -214,7 +240,8 @@ async function refresh(force){
     if(h.error || st.error) throw h.error || st.error;
     const changed = isHost !== h.data || showAll !== st.data.show_all;
     isHost = h.data; showAll = st.data.show_all;
-    $("panel").hidden = $("state").hidden = !isHost; $("hostbtn").hidden = isHost;
+    $("panel").hidden = $("state").hidden = !isHost;
+    if(!isHost){ $("tools").hidden = true; stopShow(); closeDl(); } $("hostbtn").hidden = isHost;
     $("private").hidden = isHost || showAll;
     $("showall").checked = showAll;
     $("state").textContent = showAll ? "ON: semua orang nampak semua gambar." : "OFF: tetamu nampak post sendiri sahaja.";
@@ -234,10 +261,121 @@ function tile(p){
   const marks = [jumlah > 1 ? "❐ " + jumlah : "", p.voice_path ? "🎙️" : ""].filter(Boolean).join(" ");
   if(marks) tag("badge", marks);
   tag("nama", p.name);
-  b.onclick = () => { $("detail").replaceChildren(card(p)); $("view").hidden = false; $("view").scrollTop = 0; document.body.style.overflow = "hidden"; };
+  b.onclick = () => { $("detail").replaceChildren(card(p)); if(isHost) $("detail").append(delButton(p)); $("view").hidden = false; $("view").scrollTop = 0; document.body.style.overflow = "hidden"; };
   return b;
 }
 const match = p => ({gambar: !p.voice_path, voice: !!p.voice_path, ucapan: !!p.caption})[$("filter").value] ?? true;
+// ---- alat host ----
+function delButton(p){
+  const b = document.createElement("button"); b.type = "button"; b.className = "padam"; b.textContent = "🗑️ Padam post ni";
+  b.onclick = async () => {
+    if(!confirm(`Padam post ${p.name}? Tak boleh undo.`)) return;
+    b.disabled = true;
+    const {data, error} = await db.from("posts").delete().eq("id", p.id).select();
+    if(error || !data.length){ b.disabled = false; alert("Tak berjaya padam. Dah run host-tambahan.sql?"); return; }
+    const files = [p.photo_path, ...(p.extra_paths || []), p.voice_path].filter(Boolean);
+    const gone = await db.storage.from(BUCKET).remove(files);
+    if(gone.error || gone.data.length < files.length) alert("Post dah dipadam, tapi ada fail masih tinggal dalam Storage.");
+    clearFeed(); await load();
+  };
+  return b;
+}
+async function fetchAll(){
+  const all = [];
+  for(let from = 0;; from += 500){
+    const {data, error} = await db.from("posts").select("*").order("created_at",{ascending:true}).order("id").range(from, from+499);
+    if(error) throw error;
+    all.push(...data);
+    if(data.length < 500) return all;
+  }
+}
+
+let slides = [], at = 0, shown = new Set(), showTimer = null, pollTimer = null, lock = null, run = 0;
+async function loadSlides(){
+  const posts = await fetchAll();
+  slides = posts.flatMap(p => [p.photo_path, ...(p.extra_paths || [])].map(path => ({path, name:p.name, caption:p.caption})));
+}
+function nextSlide(){
+  clearTimeout(showTimer);
+  if(!slides.length){ $("slide").hidden = true; $("words").textContent = "Belum ada gambar lagi..."; showTimer = setTimeout(nextSlide, 3000); return; }
+  // gambar yang belum pernah keluar didahulukan
+  let s = slides.find(x => !shown.has(x.path));
+  if(!s) s = slides[at++ % slides.length];
+  shown.add(s.path);
+  $("slide").hidden = false; $("slide").src = url(s.path);
+  $("words").textContent = s.caption ? `${s.name}: ${s.caption}` : s.name;
+  showTimer = setTimeout(nextSlide, 6000);
+}
+async function startShow(){
+  const me = ++run;
+  $("tools").hidden = true; $("show").hidden = false; $("slide").hidden = true; $("words").textContent = "Sekejap...";
+  $("show").requestFullscreen?.().catch(() => {});
+  try { const l = await navigator.wakeLock?.request("screen"); if(me === run) lock = l; else l?.release(); } catch {}
+  at = 0; shown = new Set(); slides = [];
+  try { await loadSlides(); } catch {}
+  if(me !== run) return;
+  nextSlide();
+  pollTimer = setInterval(() => loadSlides().catch(() => {}), 30000);
+}
+function stopShow(){
+  run++; clearTimeout(showTimer); clearInterval(pollTimer); lock?.release(); lock = null; $("show").hidden = true;
+  if(document.fullscreenElement) document.exitFullscreen();
+}
+
+// zip dibahagikan supaya phone tak kehabisan memori
+const PART = 100 * 1024 * 1024;
+let queue = [], notes = "", part = 0, zipUrl = null, job2 = 0;
+function loadZip(){
+  return window.fflate ? Promise.resolve() : new Promise((ok, no) => {
+    const t = document.createElement("script"); t.src = "https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js";
+    t.onload = ok; t.onerror = () => { t.remove(); no(new Error()); }; document.head.append(t);
+  });
+}
+function closeDl(){ job2++; $("dl").hidden = true; queue = []; if(zipUrl) URL.revokeObjectURL(zipUrl); zipUrl = null; }
+async function startDl(){
+  closeDl(); const me = job2;
+  $("tools").hidden = true; $("dl").hidden = false; $("dllink").hidden = $("dlnext").hidden = true; $("dlmsg").textContent = "Kumpul senarai...";
+  try {
+    await loadZip();
+    const posts = await fetchAll();
+    if(me !== job2) return;
+    notes = ""; part = 0;
+    posts.forEach((p, i) => {
+      const who = p.name.replace(/[^\p{L}\p{N}]+/gu, "_").slice(0,30), base = `${String(i+1).padStart(4,"0")}_${who}`;
+      [p.photo_path, ...(p.extra_paths || [])].forEach((path, j) => queue.push({path, file:`${base}_${j+1}.jpg`}));
+      if(p.voice_path) queue.push({path:p.voice_path, file:`${base}_voice.${p.voice_path.split(".").pop()}`});
+      notes += `${base} | ${p.name} | ${new Date(p.created_at).toLocaleString("ms-MY")}\n${p.caption}\n\n`;
+    });
+    if(!queue.length){ $("dlmsg").textContent = "Belum ada post."; return; }
+    await makePart();
+  } catch { if(me === job2) $("dlmsg").textContent = "Tak berjaya. Check internet, tutup dan cuba lagi."; }
+}
+async function makePart(){
+  const me = job2, files = {}; let size = 0, n = 0;
+  $("dllink").hidden = $("dlnext").hidden = true;
+  if(zipUrl) URL.revokeObjectURL(zipUrl);
+  try {
+    while(n < queue.length && size < PART){
+      $("dlmsg").textContent = `Bahagian ${part+1}: ambil fail ${n+1} (tinggal ${queue.length - n})...`;
+      const r = await fetch(url(queue[n].path));
+      if(me !== job2) return;
+      if(r.ok){ const bytes = new Uint8Array(await r.arrayBuffer()); files[queue[n].file] = bytes; size += bytes.length; }
+      else notes += `TAK DAPAT DIAMBIL: ${queue[n].file}\n`;
+      n++;
+    }
+    if(me !== job2) return;
+    queue = queue.slice(n); part++;
+    if(!queue.length) files["ucapan.txt"] = new TextEncoder().encode(notes);
+    zipUrl = URL.createObjectURL(new Blob([fflate.zipSync(files, {level:0})], {type:"application/zip"}));
+    $("dllink").href = zipUrl; $("dllink").download = `kenangan-${part}.zip`;
+    $("dllink").textContent = `⬇️ Simpan bahagian ${part}`; $("dllink").hidden = false;
+    $("dlnext").hidden = !queue.length;
+    $("dlmsg").textContent = queue.length ? `Bahagian ${part} siap. Simpan dulu, baru sambung.` : `Bahagian ${part} siap. Ini yang terakhir.`;
+  } catch {
+    if(me !== job2) return;
+    $("dlmsg").textContent = "Terputus. Tekan butang di bawah untuk cuba semula."; $("dlnext").hidden = false;
+  }
+}
 function empty(){
   if(seen.size) return;
   const text = $("filter").value !== "semua" ? "Tiada post untuk filter ni." : live && !isHost && !showAll ? "Anda belum kongsi gambar. Jom mula!" : "Belum ada gambar. Jadilah yang pertama!";
@@ -434,6 +572,13 @@ $("open").onclick = () => $("sheet").hidden = false;
 $("close").onclick = () => { if(recorder) recorder.stop(); $("sheet").hidden = true; };
 $("more").onclick = () => load(true);
 $("closeview").onclick = closeView;
+$("menu").onclick = () => $("tools").hidden = !$("tools").hidden;
+$("startshow").onclick = startShow;
+$("stopshow").onclick = stopShow;
+document.addEventListener("fullscreenchange", () => { if(!document.fullscreenElement && !$("show").hidden) stopShow(); });
+$("dlall").onclick = startDl;
+$("dlnext").onclick = makePart;
+$("dlclose").onclick = closeDl;
 $("filter").onchange = () => { clearFeed(); load(); };
 $("hostbtn").onclick = () => { $("loginmsg").textContent = ""; $("login").hidden = false; };
 $("cancel").onclick = () => $("login").hidden = true;
@@ -445,7 +590,7 @@ $("login").onsubmit = async e => {
   if(!h.data){ await db.auth.signOut(); await refresh(true); $("loginmsg").textContent = "Akaun ni bukan host."; return; }
   $("pass").value = ""; $("login").hidden = true; await refresh(true);
 };
-$("logout").onclick = async () => { await db.auth.signOut(); await refresh(true); };
+$("logout").onclick = async () => { $("tools").hidden = true; await db.auth.signOut(); await refresh(true); };
 $("showall").onchange = async () => {
   const {data, error} = await db.from("settings").update({show_all:$("showall").checked}).eq("id",1).select();
   await refresh();

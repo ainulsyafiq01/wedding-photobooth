@@ -96,6 +96,10 @@ header{margin-left:auto;margin-right:auto}
 #stopshow{position:absolute;top:12px;right:12px;background:#fff3}
 #dlmsg{font-size:15px;margin:12px 0;white-space:pre-line}
 #dllink{display:block;margin:10px 0;text-decoration:none}
+select.pilih{width:100%;font:inherit;font-size:16px;padding:11px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);margin:6px 0}
+#strippreview{display:block;max-height:52vh;max-width:100%;margin:6px auto;box-shadow:0 4px 14px #0003}
+.tile.teks{display:flex;align-items:center;justify-content:center;padding:8px 8px 24px;background:#fbfdfe;border:1px solid #a9bccb;color:var(--ink);font-size:13px;text-align:center;overflow-wrap:anywhere}
+.tile.teks b{font-weight:400;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 </style>
 </head>
 <body>
@@ -159,7 +163,7 @@ header{margin-left:auto;margin-right:auto}
   <div id="loginmsg" role="status"></div>
   <div class="row"><button type="button" class="alt" id="cancel">Batal</button><button>Masuk</button></div>
 </div></form>
-<button class="fab" id="open">📸 Kongsi gambar</button>
+<button class="fab" id="open">📸 Kongsi kenangan</button>
 
 <div class="sheet" id="sheet" hidden><div class="sheet-in">
   <div class="row">
@@ -168,9 +172,16 @@ header{margin-left:auto;margin-right:auto}
   </div>
   <div id="thumbs"></div>
   <div class="count" id="total">Boleh pilih sampai 10 gambar</div>
-  <label class="chk"><input type="checkbox" id="frame" checked> Letak frame nama pengantin</label>
+  <select class="pilih" id="frame" aria-label="Pilih frame">
+    <option value="bunga">🌸 Frame bunga</option>
+    <option value="polaroid">📷 Frame polaroid</option>
+    <option value="minimal">⬜ Frame minimal</option>
+    <option value="tiada">Tanpa frame</option>
+  </select>
+  <label class="chk"><input type="checkbox" id="strip"> 🎞️ Jadikan photo strip (3 atau 4 gambar)</label>
+  <img id="strippreview" alt="Preview photo strip" hidden>
   <input type="text" id="who" maxlength="40" placeholder="Nama anda">
-  <textarea id="cap" rows="3" maxlength="300" placeholder="Tulis caption..."></textarea>
+  <textarea id="cap" rows="3" maxlength="300" placeholder="Tulis caption atau ucapan..."></textarea>
   <div class="row"><button type="button" class="alt" id="rec">🎙️ Rakam voice note</button></div>
   <audio id="play" controls hidden></audio>
   <button type="button" class="alt" id="delrec" hidden>Buang voice note</button>
@@ -203,8 +214,8 @@ function card(p){
   const el = document.createElement("article"); el.className = "post";
   const add = (parent, tag, cls, text) => { const n = document.createElement(tag); if(cls) n.className = cls; if(text) n.textContent = text; parent.append(n); return n; };
   add(el,"div","who",p.name);
-  const paths = [p.photo_path, ...(p.extra_paths || [])];
-  const slides = add(el,"div","slides");
+  const paths = [p.photo_path, ...(p.extra_paths || [])].filter(Boolean);
+  const slides = document.createElement("div"); slides.className = "slides"; if(paths.length) el.append(slides);
   paths.forEach((path, i) => { const img = add(add(slides,"div","slide"),"img"); img.loading = "lazy"; img.src = url(path); img.alt = `${p.caption || "Gambar daripada " + p.name} (${i+1})`; });
   const count = paths.length > 1 ? add(el,"div","count",`‹ swipe ›  1 / ${paths.length}`) : null;
   const current = () => Math.min(paths.length - 1, Math.max(0, Math.round(slides.scrollLeft / (slides.clientWidth || 1))));
@@ -213,7 +224,7 @@ function card(p){
   if(p.voice_path){ const a = add(body,"audio"); a.controls = true; a.preload = "none"; a.src = url(p.voice_path); }
   const meta = add(body,"div","meta");
   add(meta,"span","",new Date(p.created_at).toLocaleString("ms-MY",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}));
-  const dl = add(meta,"a","","Simpan gambar"); dl.download = "kenangan.jpg";
+  const dl = add(meta,"a","","Simpan gambar"); dl.download = "kenangan.jpg"; dl.hidden = !paths.length;
   const link = () => { const path = paths[current()]; dl.href = live ? url(path) + "?download" : path; };
   link();
   slides.onscroll = () => { link(); if(count) count.textContent = `‹ swipe ›  ${current()+1} / ${paths.length}`; };
@@ -254,17 +265,22 @@ async function refresh(force){
 // petak kecil dalam grid, tekan untuk buka post penuh
 function tile(p){
   const b = document.createElement("button"); b.type = "button"; b.className = "tile";
-  const img = document.createElement("img"); img.loading = "lazy"; img.src = url(p.photo_path); img.alt = p.caption || "Gambar daripada " + p.name;
-  b.append(img);
+  if(p.photo_path){
+    const img = document.createElement("img"); img.loading = "lazy"; img.src = url(p.photo_path); img.alt = p.caption || "Gambar daripada " + p.name;
+    b.append(img);
+  } else {
+    b.classList.add("teks");
+    const t = document.createElement("b"); t.textContent = p.caption || "🎙️ Ucapan suara"; b.append(t);
+  }
   const tag = (cls, text) => { const n = document.createElement("span"); n.className = cls; n.textContent = text; b.append(n); };
-  const jumlah = 1 + (p.extra_paths || []).length;
+  const jumlah = (p.photo_path ? 1 : 0) + (p.extra_paths || []).length;
   const marks = [jumlah > 1 ? "❐ " + jumlah : "", p.voice_path ? "🎙️" : ""].filter(Boolean).join(" ");
   if(marks) tag("badge", marks);
   tag("nama", p.name);
   b.onclick = () => { $("detail").replaceChildren(card(p)); if(isHost) $("detail").append(delButton(p)); $("view").hidden = false; $("view").scrollTop = 0; document.body.style.overflow = "hidden"; };
   return b;
 }
-const match = p => ({gambar: !p.voice_path, voice: !!p.voice_path, ucapan: !!p.caption})[$("filter").value] ?? true;
+const match = p => ({gambar: !!p.photo_path && !p.voice_path, voice: !!p.voice_path, ucapan: !!p.caption})[$("filter").value] ?? true;
 // ---- alat host ----
 function delButton(p){
   const b = document.createElement("button"); b.type = "button"; b.className = "padam"; b.textContent = "🗑️ Padam post ni";
@@ -293,16 +309,20 @@ async function fetchAll(){
 let slides = [], at = 0, shown = new Set(), showTimer = null, pollTimer = null, lock = null, run = 0;
 async function loadSlides(){
   const posts = await fetchAll();
-  slides = posts.flatMap(p => [p.photo_path, ...(p.extra_paths || [])].map(path => ({path, name:p.name, caption:p.caption})));
+  slides = posts.flatMap(p => {
+    const paths = [p.photo_path, ...(p.extra_paths || [])].filter(Boolean);
+    if(!paths.length) return p.caption ? [{key:p.id, name:p.name, caption:p.caption}] : [];
+    return paths.map(path => ({key:path, path, name:p.name, caption:p.caption}));
+  });
 }
 function nextSlide(){
   clearTimeout(showTimer);
   if(!slides.length){ $("slide").hidden = true; $("words").textContent = "Belum ada gambar lagi..."; showTimer = setTimeout(nextSlide, 3000); return; }
   // gambar yang belum pernah keluar didahulukan
-  let s = slides.find(x => !shown.has(x.path));
+  let s = slides.find(x => !shown.has(x.key));
   if(!s) s = slides[at++ % slides.length];
-  shown.add(s.path);
-  $("slide").hidden = false; $("slide").src = url(s.path);
+  shown.add(s.key);
+  $("slide").hidden = !s.path; if(s.path) $("slide").src = url(s.path);
   $("words").textContent = s.caption ? `${s.name}: ${s.caption}` : s.name;
   showTimer = setTimeout(nextSlide, 6000);
 }
@@ -342,7 +362,7 @@ async function startDl(){
     notes = ""; part = 0;
     posts.forEach((p, i) => {
       const who = p.name.replace(/[^\p{L}\p{N}]+/gu, "_").slice(0,30), base = `${String(i+1).padStart(4,"0")}_${who}`;
-      [p.photo_path, ...(p.extra_paths || [])].forEach((path, j) => queue.push({path, file:`${base}_${j+1}.jpg`}));
+      [p.photo_path, ...(p.extra_paths || [])].filter(Boolean).forEach((path, j) => queue.push({path, file:`${base}_${j+1}.jpg`}));
       if(p.voice_path) queue.push({path:p.voice_path, file:`${base}_voice.${p.voice_path.split(".").pop()}`});
       notes += `${base} | ${p.name} | ${new Date(p.created_at).toLocaleString("ms-MY")}\n${p.caption}\n\n`;
     });
@@ -395,7 +415,7 @@ async function load(older){
   let q = db.from("posts").select("*").order("created_at",{ascending:false}).limit(PAGE);
   if(older && oldest) q = q.lt("created_at", oldest);
   const f = $("filter").value;
-  if(f === "gambar") q = q.is("voice_path", null);
+  if(f === "gambar") q = q.is("voice_path", null).not("photo_path", "is", null);
   if(f === "voice") q = q.not("voice_path", "is", null);
   if(f === "ucapan") q = q.neq("caption", "");
   if(f === "saya"){
@@ -448,48 +468,101 @@ function hiasFrame(x, W, H, w, h, pad, foot){
   bunga(mid, top+foot*.6, u*1.8, "#8aa6bc");
   x.fillStyle = "#66788a"; x.font = `${Math.round(u*3.4)}px Georgia, serif`; x.fillText(C.tarikh, mid, top+foot*.79, w*.6);
 }
-async function draw(file, framed){
+async function muat(file){
   const img = new Image(), src = URL.createObjectURL(file);
   img.src = src;
-  try { await img.decode(); } catch { URL.revokeObjectURL(src); return null; }
-  const s = Math.min(1, 1280 / Math.max(img.width, img.height));
-  const w = Math.round(img.width*s), h = Math.round(img.height*s);
-  const pad = framed ? Math.round(w*.055) : 0, foot = framed ? Math.round(w*.24) : 0;
-  const c = document.createElement("canvas"); c.width = w + pad*2; c.height = h + pad + foot;
-  const x = c.getContext("2d");
-  x.fillStyle = "#fbfdfe"; x.fillRect(0,0,c.width,c.height);
-  if(framed) await document.fonts.load("40px 'Great Vibes'").catch(() => {});
-  x.drawImage(img, pad, pad, w, h);
-  if(framed) hiasFrame(x, c.width, c.height, w, h, pad, foot);
-  URL.revokeObjectURL(src);
-  return new Promise(r => c.toBlob(r, "image/jpeg", .8));
+  try { await img.decode(); return img; } catch { return null; } finally { URL.revokeObjectURL(src); }
 }
+const margin = (style, w) => ({
+  bunga:    {pad:Math.round(w*.055), foot:Math.round(w*.24)},
+  polaroid: {pad:Math.round(w*.06),  foot:Math.round(w*.22)},
+  minimal:  {pad:Math.round(w*.025), foot:Math.round(w*.1)},
+}[style] || {pad:0, foot:0});
+function hias(x, style, W, H, w, h, pad, foot){
+  if(style === "bunga") return hiasFrame(x, W, H, w, h, pad, foot);
+  const u = w/100, mid = W/2, top = pad + h;
+  x.textAlign = "center"; x.fillStyle = "#2f3a45";
+  if(style === "polaroid"){
+    x.font = `${Math.round(u*9)}px 'Great Vibes', Georgia, serif`; x.fillText(C.pengantin, mid, top+foot*.56, w);
+    x.fillStyle = "#66788a"; x.font = `${Math.round(u*3.4)}px Georgia, serif`; x.fillText(C.tarikh, mid, top+foot*.82, w);
+  } else if(style === "minimal"){
+    x.font = `${Math.round(u*3.2)}px Georgia, serif`; x.fillText(`${C.pengantin.toUpperCase()}  ·  ${C.tarikh}`, mid, top+foot*.62, w);
+  }
+}
+async function kanvas(W, H, style){
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  x.fillStyle = style === "polaroid" ? "#f7f5ef" : "#fbfdfe"; x.fillRect(0,0,W,H);
+  if(style !== "tiada") await document.fonts.load("40px 'Great Vibes'").catch(() => {});
+  return [c, x];
+}
+const keBlob = c => new Promise(r => c.toBlob(r, "image/jpeg", .8));
+async function draw(file, style){
+  const img = await muat(file);
+  if(!img) return null;
+  const s = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const w = Math.round(img.width*s), h = Math.round(img.height*s), {pad, foot} = margin(style, w);
+  const [c, x] = await kanvas(w + pad*2, h + pad + (foot || pad), style);
+  x.drawImage(img, pad, pad, w, h);
+  hias(x, style, c.width, c.height, w, h, pad, foot);
+  return keBlob(c);
+}
+// semua gambar disusun menegak, dipotong 4:3 supaya sama saiz
+async function drawStrip(files, style){
+  const w = 720, ch = 540, gap = 20, {pad, foot} = margin(style, w);
+  const h = files.length*ch + (files.length-1)*gap;
+  const [c, x] = await kanvas(w + pad*2, h + pad + (foot || pad), style);
+  const imgs = [];
+  for(const f of files) imgs.push(await muat(f));
+  if(imgs.some(i => !i)) return null;
+  hias(x, style, c.width, c.height, w, h, pad, foot);
+  imgs.forEach((img, i) => {
+    const s = Math.max(w/img.width, ch/img.height), sw = w/s, sh = ch/s;
+    x.drawImage(img, (img.width-sw)/2, (img.height-sh)/2, sw, sh, pad, pad + i*(ch+gap), w, ch);
+  });
+  return keBlob(c);
+}
+let strip = null; // {blob, preview, key}
+const stripSedia = () => !$("strip").checked || !items.length || (items.length >= 3 && items.length <= 4 && !!strip);
 function sync(){
-  $("send").disabled = sending || busy > 0 || !!recorder || !items.length;
-  $("cam").disabled = $("gal").disabled = $("frame").disabled = $("close").disabled = sending;
+  const ada = items.length || voice || $("cap").value.trim();
+  $("send").disabled = sending || busy > 0 || !!recorder || !ada || !stripSedia();
+  $("cam").disabled = $("gal").disabled = $("frame").disabled = $("strip").disabled = $("close").disabled = sending;
 }
 function thumbs(){
   $("thumbs").replaceChildren(...items.filter(it => it.blob).map(it => {
     const d = document.createElement("div"); d.className = "thumb";
     const i = document.createElement("img"); i.src = it.preview; i.alt = "Gambar pilihan";
     const b = document.createElement("button"); b.type = "button"; b.textContent = "✕"; b.setAttribute("aria-label","Buang gambar");
-    b.onclick = () => { if(sending) return; items = items.filter(o => o !== it); thumbs(); sync(); };
+    b.onclick = () => { if(sending) return; items = items.filter(o => o !== it); thumbs(); prepare(); };
     d.append(i, b); return d;
   }));
   $("total").textContent = items.length ? `${items.length} / ${MAX} gambar` : `Boleh pilih sampai ${MAX} gambar`;
+  if($("strip").checked && items.length && (items.length < 3 || items.length > 4)) $("total").textContent += " (photo strip perlukan 3 atau 4)";
+  $("strippreview").hidden = !($("strip").checked && strip);
+  if(strip) $("strippreview").src = strip.preview;
 }
 // proses satu-satu supaya phone tak sangkut
 function prepare(note){
   busy++; sync(); $("msg").textContent = "Tengah proses gambar...";
   job = job.then(async () => {
     for(const it of [...items]){
-      const framed = $("frame").checked;
-      if(it.framed === framed) continue;
-      const blob = await draw(it.file, framed).catch(() => null);
+      const style = $("frame").value;
+      if(it.framed === style) continue;
+      const blob = await draw(it.file, style).catch(() => null);
       if(!blob){ items = items.filter(o => o !== it); note = "Format gambar tak disokong. Cuba gambar lain."; continue; }
-      Object.assign(it, {blob, framed, path:null, preview:URL.createObjectURL(blob)});
+      Object.assign(it, {blob, framed:style, path:null, preview:URL.createObjectURL(blob)});
       thumbs();
     }
+    const list = [...items], style = $("frame").value;
+    if($("strip").checked && list.length >= 3 && list.length <= 4){
+      const same = strip && strip.style === style && strip.list.length === list.length && strip.list.every((o, i) => o === list[i]);
+      if(!same){
+        const blob = await drawStrip(list.map(o => o.file), style).catch(() => null);
+        strip = blob && {blob, style, list, path:null, preview:URL.createObjectURL(blob)};
+        if(!blob) note = "Photo strip tak berjaya. Cuba gambar lain.";
+      }
+    } else strip = null;
   }).finally(() => { busy--; thumbs(); sync(); if(!busy) $("msg").textContent = note || ""; });
 }
 for(const id of ["cam","gal"]) $(id).onchange = e => {
@@ -498,10 +571,11 @@ for(const id of ["cam","gal"]) $(id).onchange = e => {
   e.target.value = "";
   if(files.length) prepare(files.length > room ? `Maksimum ${MAX} gambar satu post.` : "");
 };
-$("frame").onchange = () => prepare();
+$("frame").onchange = $("strip").onchange = () => prepare();
+$("cap").oninput = sync;
 
 function clearVoice(){ voice = null; $("play").hidden = $("delrec").hidden = true; $("play").removeAttribute("src"); $("rec").textContent = "🎙️ Rakam voice note"; }
-$("delrec").onclick = clearVoice;
+$("delrec").onclick = () => { clearVoice(); sync(); };
 $("rec").onclick = async () => {
   if(recorder){ recorder.stop(); return; }
   let stream;
@@ -539,7 +613,7 @@ async function upload(blob){
 }
 
 function reset(){
-  items = []; thumbs(); clearVoice(); $("cap").value = ""; $("msg").textContent = ""; sync();
+  items = []; strip = null; thumbs(); clearVoice(); $("cap").value = ""; $("msg").textContent = ""; sync();
 }
 $("send").onclick = async () => {
   const name = $("who").value.trim() || "Tetamu", caption = $("cap").value.trim();
@@ -548,18 +622,19 @@ $("send").onclick = async () => {
     if(live){
       await session();
       const paths = [];
-      for(const [i, it] of items.entries()){
-        $("msg").textContent = `Tengah upload gambar ${i+1} / ${items.length}...`;
+      const hantar = $("strip").checked && strip ? [strip] : items;
+      for(const [i, it] of hantar.entries()){
+        $("msg").textContent = `Tengah upload gambar ${i+1} / ${hantar.length}...`;
         it.path ||= await upload(it.blob); // kalau cuba semula, tak upload dua kali
         paths.push(it.path);
       }
       const voice_path = voice ? await upload(voice) : null;
-      const row = {name, caption, photo_path:paths[0], voice_path};
+      const row = {name, caption, photo_path:paths[0] || null, voice_path};
       if(paths.length > 1) row.extra_paths = paths.slice(1);
       const {error} = await db.from("posts").insert(row);
       if(error) throw error;
     } else {
-      const paths = items.map(it => it.preview);
+      const paths = ($("strip").checked && strip ? [strip] : items).map(it => it.preview);
       demoPosts.unshift({id:crypto.randomUUID(), name, caption, photo_path:paths[0], extra_paths:paths.slice(1), voice_path: voice && URL.createObjectURL(voice), created_at:new Date().toISOString()});
     }
     sending = false; reset(); $("sheet").hidden = true; await refresh(); scrollTo(0,0);

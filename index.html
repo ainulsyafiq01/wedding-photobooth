@@ -123,6 +123,29 @@ header #tarikh{font-size:17px}
 .picks button{flex:1;min-width:0;padding:4px;border-radius:12px;background:#fff;color:var(--ink);border:2px solid var(--line);font-size:11px}
 .picks button[aria-pressed=true]{border-color:var(--rose);background:#dfe8ee;font-weight:600}
 .picks canvas{display:block;width:100%;height:66px;object-fit:contain;margin-bottom:3px}
+/* animasi */
+button,.btn{transition:scale .15s,filter .15s,background-color .2s,border-color .2s;-webkit-tap-highlight-color:transparent}
+button:not(:disabled):active,.btn:active{scale:.93;filter:brightness(.95)}
+.tile img{transition:scale .3s}
+.tile:active img{scale:1.08}
+@media(prefers-reduced-motion:no-preference){
+  header,.steps div{animation:naik .6s ease both}
+  .steps div:nth-child(2){animation-delay:.1s}.steps div:nth-child(3){animation-delay:.2s}
+  .tile,#tools:not([hidden]),.empty{animation:naik .4s ease both}
+  .sheet:not([hidden])>.sheet-in{animation:naik .3s ease both}
+  .line{animation:degup 1.8s ease-in-out infinite}
+  .bunga{animation:ayun 5s ease-in-out infinite alternate;transform-origin:bottom left}
+  #open{animation:pulse 2.4s ease-out infinite}
+  .picks button[aria-pressed=true]{animation:pop .25s ease}
+}
+@keyframes naik{from{opacity:0;translate:0 18px}}
+@keyframes degup{15%{scale:1.04}30%{scale:1}}
+@keyframes ayun{to{rotate:-4deg}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #55748c88}70%,100%{box-shadow:0 0 0 16px #55748c00}}
+@keyframes pop{50%{scale:1.08}}
+.petal{position:fixed;top:-30px;z-index:9;pointer-events:none;color:var(--rose);animation:gugur linear forwards}
+@keyframes gugur{to{translate:var(--x) 105vh;rotate:360deg}}
+#thanks{position:fixed;left:50%;top:40%;translate:-50% 0;z-index:9;width:max-content;max-width:90vw;background:#fbfdfe;border:1px solid #a9bccb;border-radius:18px;padding:16px 24px;box-shadow:0 10px 30px #0003;font-weight:600;text-align:center;pointer-events:none;animation:naik .3s ease}
 </style>
 </head>
 <body>
@@ -428,6 +451,17 @@ async function makePart(){
   } catch {
     if(me !== job2) return;
     $("dlmsg").textContent = "Terputus. Tekan butang di bawah untuk cuba semula."; $("dlnext").hidden = false;
+  }
+}
+// bunga gugur lepas berjaya post
+function rayakan(){
+  const t = document.createElement("div"); t.id = "thanks"; t.setAttribute("role","status"); t.textContent = "Terima kasih! Kenangan anda dah dikongsi 💙";
+  document.body.append(t); setTimeout(() => t.remove(), 2800);
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for(let i=0;i<28;i++){
+    const p = document.createElement("span"); p.className = "petal"; p.textContent = ["✿","❀","♥"][i%3];
+    p.style.cssText = `left:${Math.random()*96}%;font-size:${14+Math.random()*18}px;--x:${Math.random()*120-60}px;animation-duration:${2+Math.random()*1.5}s;animation-delay:${Math.random()*.6}s`;
+    document.body.append(p); setTimeout(() => p.remove(), 4500);
   }
 }
 function empty(){
@@ -745,7 +779,7 @@ $("send").onclick = async () => {
       const paths = ($("strip").checked && strip ? [strip] : items).map(it => it.preview);
       demoPosts.unshift({id:crypto.randomUUID(), name, caption, photo_path:paths[0], extra_paths:paths.slice(1), voice_path: voice && URL.createObjectURL(voice), created_at:new Date().toISOString()});
     }
-    sending = false; reset(); $("sheet").hidden = true; await refresh(); scrollTo(0,0);
+    sending = false; reset(); $("sheet").hidden = true; rayakan(); await refresh(); scrollTo(0,0);
   } catch {
     sending = false; sync();
     $("msg").textContent = "Upload gagal. Check internet dan tekan Post sekali lagi.";
